@@ -13,10 +13,16 @@ from .blast_welford_stat.service import BlastWelfordScaler
 from .checker_schema_bridge.service import CheckerSchemaBridge
 from .hotblast_feat_audit.service import HotblastFeatAudit
 from .stove_contract_vault.service import StoveContractVault
+from .stove_contract_vault.contracts import StoveContractSnapshot
 from .stove_leak_probe.service import StoveLeakProbe
 from .stove_stream_guard.service import StoveStreamGuard
 from .swap_batch_packer.contracts import StoveSequenceSample
 from .swap_batch_packer.service import SwapBatchPacker
+from .swap_candidate_batch import (
+    EligibilityPolicy,
+    StoveCandidateRequest,
+    SwapCandidateBatchCoordinator,
+)
 from .thermo_outage_fallback.service import ThermoOutageResolver
 
 
@@ -61,6 +67,14 @@ class StoveFeaturePipeline:
         )
         self.auditor.bind_db(self.contract_vault.db)
         self.leak_probe = StoveLeakProbe()
+        # Per-batch context consumed by the candidate featurizer callback.
+        self._batch_decision_ts: str | int | float = ""
+        self._batch_furnace_id: str = "BF2"
+        self.candidate_coordinator = SwapCandidateBatchCoordinator(
+            db=self.contract_vault.db,
+            featurizer=self._featurize_candidate_stove,
+            contract_change_probe=self.contract_vault.get_active_contract,
+        )
 
     def _load_json_safe(self, path: Path, default: Any) -> Any:
         if path.is_file():
@@ -78,9 +92,48 @@ class StoveFeaturePipeline:
         stove_id: str | None = None,
         horizon_seconds: int = 1800,
         record_audit: bool = True,
+        pinned_contract: StoveContractSnapshot | None = None,
     ) -> dict[str, Any]:
         """Execute full causal feature pipeline on a raw telemetry stream."""
-        contract = self.contract_vault.get_active_contract()
+        contract = pinned_contract or self.contract_vault.get_active_contract()
+        return self._featurize_one_stove(
+            raw_ticks=raw_ticks,
+            decision_ts=decision_ts,
+            furnace_id=furnace_id,
+            stove_id=stove_id,
+            horizon_seconds=horizon_seconds,
+            record_audit=record_audit,
+            contract=contract,
+        )
+
+    def _featurize_candidate_stove(
+        self,
+        request: StoveCandidateRequest,
+        pinned_contract: StoveContractSnapshot,
+        horizon_seconds: int,
+    ) -> dict[str, Any]:
+        """Featurize one stove slice inside a pinned-contract multi-stove candidate batch."""
+        return self._featurize_one_stove(
+            raw_ticks=request.ticks,
+            decision_ts=self._batch_decision_ts,
+            furnace_id=self._batch_furnace_id,
+            stove_id=request.stove_id,
+            horizon_seconds=horizon_seconds,
+            record_audit=False,
+            contract=pinned_contract,
+        )
+
+    def _featurize_one_stove(
+        self,
+        raw_ticks: Sequence[Mapping[str, Any]],
+        decision_ts: str | int | float,
+        furnace_id: str,
+        stove_id: str | None,
+        horizon_seconds: int,
+        record_audit: bool,
+        contract: StoveContractSnapshot,
+    ) -> dict[str, Any]:
+        """Single-stove feature computation under an explicitly supplied contract snapshot."""
         guard_report = self.stream_guard.filter_causal_stream(
             raw_ticks=raw_ticks,
             decision_ts=decision_ts,
@@ -217,6 +270,78 @@ class StoveFeaturePipeline:
             feature_payload["audit_entry_hash"] = audit_entry.entry_hash
 
         return feature_payload
+
+    def build_swap_candidate_batch(
+        self,
+        stove_candidates: Sequence[Mapping[str, Any]],
+        decision_ts: str | int | float,
+        furnace_id: str = "BF2",
+        horizon_seconds: int = 1800,
+        batch_id: str | None = None,
+        policy: EligibilityPolicy | None = None,
+        persist: bool = True,
+    ) -> dict[str, Any]:
+        """Build one multi-stove candidate batch for a single decision point.
+
+        Every stove is computed against the same pinned contract version. If the
+        contract is upgraded or rolled back while the batch is in flight, already
+        computed stoves are re-screened against the new rules (stoves that lose
+        qualification are excluded, never recommended on stale conclusions) and
+        uncomputed stoves are marked PENDING_RECOMPUTE rather than blocking delivery.
+        """
+        requests = [StoveCandidateRequest.from_mapping(item) for item in stove_candidates]
+        # Share the decision point / furnace context with the bound featurizer callback.
+        prev_decision, prev_furnace = self._batch_decision_ts, self._batch_furnace_id
+        self._batch_decision_ts = decision_ts
+        self._batch_furnace_id = furnace_id
+        try:
+            report = self.candidate_coordinator.build_candidate_batch(
+                candidates=requests,
+                decision_ts=decision_ts,
+                furnace_id=furnace_id,
+                horizon_seconds=horizon_seconds,
+                batch_id=batch_id,
+                policy=policy,
+            )
+            if not persist:
+                return report.to_dict()
+
+            receipt = self.candidate_coordinator.deliver_batch(report)
+        finally:
+            self._batch_decision_ts, self._batch_furnace_id = prev_decision, prev_furnace
+
+        # Record hash-chained provenance only for stoves actually booked this attempt;
+        # idempotent replays must not append duplicate provenance rows.
+        for cand in report.candidates:
+            if cand.stove_id in receipt.new_stove_ids:
+                frame = cand.feature_frame or {}
+                outage = frame.get("outage_resolution") or {}
+                self.auditor.record_provenance(
+                    event_id=f"batch-{report.batch_id[:12]}-{cand.stove_id}",
+                    stove_id=cand.stove_id,
+                    decision_ts_utc=report.decision_ts_utc,
+                    config_hash=cand.config_hash,
+                    feature_digest=cand.feature_digest,
+                    tiers_summary=outage.get("tiers") or {},
+                    ood_rejected=cand.ood_rejected,
+                )
+
+        payload = report.to_dict()
+        payload["persisted"] = receipt.persisted
+        payload["idempotent_replay"] = receipt.idempotent_replay
+        payload["write_attempt"] = receipt.write_attempt
+        payload["newly_booked_stove_ids"] = list(receipt.new_stove_ids)
+        payload["already_booked_stove_ids"] = list(receipt.duplicate_stove_ids)
+        payload["delivery"] = {
+            "booked_stove_ids": list(receipt.booked_stove_ids),
+            "recorded_at_utc": receipt.recorded_at_utc,
+            "degraded_db": receipt.degraded_db,
+        }
+        return payload
+
+    def fetch_swap_candidate_batch(self, batch_id: str) -> dict[str, Any] | None:
+        """Return a previously delivered candidate batch (header plus booked stoves)."""
+        return self.candidate_coordinator.fetch_delivered_batch(batch_id)
 
     def run_demo(self) -> dict[str, Any]:
         """Run nominal multi-schema swap feature generation, batch invariance, and probe."""

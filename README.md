@@ -19,6 +19,7 @@ src/blast_stove_feats/
 ├── swap_batch_packer/          # 混长短补齐序列的批不变性特征帧打包与掩码隔离归约
 ├── stove_contract_vault/       # SQLite WAL 乐观锁升版/回滚与下游多模块缓存失效广播
 ├── hotblast_feat_audit/        # SHA-256 哈希链溯源台账、防篡改核验与原子替换导出
+├── swap_candidate_batch/       # 同决策点多炉候选钉版批次、在途契约偏斜处置与幂等入账
 └── stove_leak_probe/           # 离线穿越探测、PSI 分布漂移与空片/全负桶安全评测
 ```
 
@@ -32,12 +33,28 @@ PYTHONPATH=src python3 -m unittest discover -s tests -p "test_*.py" -v
 PYTHONPATH=src python3 -m blast_stove_feats.cli demo
 PYTHONPATH=src python3 -m blast_stove_feats.cli degraded
 PYTHONPATH=src python3 -m blast_stove_feats.cli featurize --input sample_data/stove_stream_mixed.json
+PYTHONPATH=src python3 -m blast_stove_feats.cli candidates --input sample_data/stove_candidate_batch.json
 PYTHONPATH=src python3 -m blast_stove_feats.cli contract --action inspect
 PYTHONPATH=src python3 -m blast_stove_feats.cli probe --input sample_data/swap_eval_slices.json
 
 # 3. 启动 HTTP 服务（默认 8000，Docker Compose 映射到 20018）
 PYTHONPATH=src python3 -m blast_stove_feats.server --host 0.0.0.0 --port 8000
 ```
+
+### 多炉候选批次（同一决策点一次交付可比炉座）
+
+```bash
+# 同批炉座在同一钉住契约版本下计算；重试同 batch_id 幂等，不重复入账
+curl -s -X POST http://127.0.0.1:8000/api/v1/features/candidate-batch \
+  -H 'Content-Type: application/json' \
+  -d @sample_data/stove_candidate_batch.json
+# 取回已交付批次（含每炉 disposition 与处置依据）
+curl -s 'http://127.0.0.1:8000/api/v1/features/candidate-batch?batch_id=BF2-swap-2026-12-06T0830Z'
+```
+
+- `comparable_stove_ids`：推荐服务可直接比较的炉座（`COMPARABLE` / `COMPARABLE_PARTIAL`）。
+- 构建途中契约升版/回滚：已算炉座按新门限复审，失格炉座进 `excluded_stove_ids`（`EXCLUDED_IN_FLIGHT_RULE`），未算炉座进 `pending_stove_ids`（`PENDING_RECOMPUTE`），不等全量重算也不推荐失效旧结论。
+- 写入中断后重试：命中 `(batch_id, stove_id)` 唯一约束，已入账炉座进入 `already_booked_stove_ids`，缺失炉座才补记。
 
 ## Docker Compose 部署
 

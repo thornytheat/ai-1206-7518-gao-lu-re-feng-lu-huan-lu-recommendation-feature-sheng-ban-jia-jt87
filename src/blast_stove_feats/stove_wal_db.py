@@ -121,6 +121,34 @@ class StoveWalDatabase:
                 entry_hash TEXT NOT NULL,
                 recorded_at_utc TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS swap_candidate_batches (
+                batch_id TEXT PRIMARY KEY,
+                furnace_id TEXT NOT NULL,
+                decision_ts_utc TEXT NOT NULL,
+                horizon_seconds INTEGER NOT NULL,
+                pinned_contract_version INTEGER NOT NULL,
+                pinned_config_hash TEXT NOT NULL,
+                active_contract_version_at_delivery INTEGER NOT NULL,
+                active_config_hash_at_delivery TEXT NOT NULL,
+                contract_changed_in_flight INTEGER NOT NULL,
+                created_at_utc TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS swap_candidate_bookings (
+                booking_seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                batch_id TEXT NOT NULL,
+                stove_id TEXT NOT NULL,
+                eligible INTEGER NOT NULL,
+                disposition TEXT NOT NULL,
+                contract_version INTEGER NOT NULL,
+                config_hash TEXT NOT NULL,
+                feature_digest TEXT NOT NULL,
+                reason_codes_json TEXT NOT NULL,
+                frame_json TEXT NOT NULL,
+                booked_at_utc TEXT NOT NULL,
+                UNIQUE(batch_id, stove_id)
+            );
             """
         )
 
@@ -451,6 +479,158 @@ class StoveWalDatabase:
                 }
             )
         return out
+
+    def fetch_swap_candidate_batch(self, batch_id: str) -> dict[str, Any] | None:
+        """Fetch a previously delivered candidate batch header and all booked stoves."""
+        header = self._conn.execute(
+            "SELECT * FROM swap_candidate_batches WHERE batch_id = ?",
+            (str(batch_id),),
+        ).fetchone()
+        if header is None:
+            return None
+        rows = self._conn.execute(
+            "SELECT * FROM swap_candidate_bookings WHERE batch_id = ? ORDER BY booking_seq ASC",
+            (str(batch_id),),
+        ).fetchall()
+        bookings = [
+            {
+                "booking_seq": int(row["booking_seq"]),
+                "batch_id": str(row["batch_id"]),
+                "stove_id": str(row["stove_id"]),
+                "eligible": bool(row["eligible"]),
+                "disposition": str(row["disposition"]),
+                "contract_version": int(row["contract_version"]),
+                "config_hash": str(row["config_hash"]),
+                "feature_digest": str(row["feature_digest"]),
+                "reason_codes": json.loads(row["reason_codes_json"]),
+                "frame": json.loads(row["frame_json"]),
+                "booked_at_utc": str(row["booked_at_utc"]),
+            }
+            for row in rows
+        ]
+        return {
+            "batch_id": str(header["batch_id"]),
+            "furnace_id": str(header["furnace_id"]),
+            "decision_ts_utc": str(header["decision_ts_utc"]),
+            "horizon_seconds": int(header["horizon_seconds"]),
+            "pinned_contract_version": int(header["pinned_contract_version"]),
+            "pinned_config_hash": str(header["pinned_config_hash"]),
+            "active_contract_version_at_delivery": int(header["active_contract_version_at_delivery"]),
+            "active_config_hash_at_delivery": str(header["active_config_hash_at_delivery"]),
+            "contract_changed_in_flight": bool(header["contract_changed_in_flight"]),
+            "created_at_utc": str(header["created_at_utc"]),
+            "bookings": bookings,
+        }
+
+    def list_booked_stove_ids(self, batch_id: str) -> list[str]:
+        """Return the stove ids already booked under a batch id, in booking order."""
+        rows = self._conn.execute(
+            "SELECT stove_id FROM swap_candidate_bookings WHERE batch_id = ? ORDER BY booking_seq ASC",
+            (str(batch_id),),
+        ).fetchall()
+        return [str(row["stove_id"]) for row in rows]
+
+    def book_candidate_batch(
+        self,
+        batch_header: Mapping[str, Any],
+        candidates: Sequence[Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        """Idempotently book a candidate batch header and its per-stove rows in one transaction.
+
+        Retries with the same ``batch_id`` never duplicate an already booked stove:
+        the unique (batch_id, stove_id) constraint plus INSERT OR IGNORE guarantees
+        at-most-once booking even when a previous attempt was interrupted mid-write.
+        """
+        batch_id = str(batch_header["batch_id"])
+        self._conn.execute("BEGIN IMMEDIATE;")
+        try:
+            now_iso = utc_now_iso()
+            existing_header = self._conn.execute(
+                "SELECT batch_id FROM swap_candidate_batches WHERE batch_id = ?",
+                (batch_id,),
+            ).fetchone()
+            idempotent_replay = existing_header is not None
+            if existing_header is None:
+                self._conn.execute(
+                    """
+                    INSERT INTO swap_candidate_batches(
+                        batch_id, furnace_id, decision_ts_utc, horizon_seconds,
+                        pinned_contract_version, pinned_config_hash,
+                        active_contract_version_at_delivery, active_config_hash_at_delivery,
+                        contract_changed_in_flight, created_at_utc
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        batch_id,
+                        str(batch_header["furnace_id"]),
+                        str(batch_header["decision_ts_utc"]),
+                        int(batch_header["horizon_seconds"]),
+                        int(batch_header["pinned_contract_version"]),
+                        str(batch_header["pinned_config_hash"]),
+                        int(batch_header["active_contract_version_at_delivery"]),
+                        str(batch_header["active_config_hash_at_delivery"]),
+                        1 if batch_header.get("contract_changed_in_flight") else 0,
+                        now_iso,
+                    ),
+                )
+
+            already_booked = {
+                str(row["stove_id"])
+                for row in self._conn.execute(
+                    "SELECT stove_id FROM swap_candidate_bookings WHERE batch_id = ?",
+                    (batch_id,),
+                ).fetchall()
+            }
+            new_stove_ids: list[str] = []
+            duplicate_stove_ids: list[str] = []
+            for cand in candidates:
+                stove_id = str(cand["stove_id"])
+                if stove_id in already_booked:
+                    duplicate_stove_ids.append(stove_id)
+                    continue
+                cur = self._conn.execute(
+                    """
+                    INSERT OR IGNORE INTO swap_candidate_bookings(
+                        batch_id, stove_id, eligible, disposition, contract_version,
+                        config_hash, feature_digest, reason_codes_json, frame_json, booked_at_utc
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        batch_id,
+                        stove_id,
+                        1 if cand.get("eligible") else 0,
+                        str(cand["disposition"]),
+                        int(cand["contract_version"]),
+                        str(cand["config_hash"]),
+                        str(cand["feature_digest"]),
+                        json.dumps(list(cand.get("reason_codes") or []), sort_keys=True, ensure_ascii=False),
+                        json.dumps(dict(cand.get("feature_frame") or {}), sort_keys=True, ensure_ascii=False),
+                        now_iso,
+                    ),
+                )
+                if cur.rowcount > 0:
+                    new_stove_ids.append(stove_id)
+                    already_booked.add(stove_id)
+                else:
+                    duplicate_stove_ids.append(stove_id)
+
+            booked_rows = self._conn.execute(
+                "SELECT stove_id FROM swap_candidate_bookings WHERE batch_id = ? ORDER BY booking_seq ASC",
+                (batch_id,),
+            ).fetchall()
+            self._conn.execute("COMMIT;")
+            return {
+                "batch_id": batch_id,
+                "persisted": True,
+                "idempotent_replay": idempotent_replay or bool(duplicate_stove_ids),
+                "booked_stove_ids": [str(row["stove_id"]) for row in booked_rows],
+                "new_stove_ids": new_stove_ids,
+                "duplicate_stove_ids": duplicate_stove_ids,
+                "recorded_at_utc": now_iso,
+            }
+        except Exception:
+            self._conn.execute("ROLLBACK;")
+            raise
 
     def _row_to_contract_dict(self, row: sqlite3.Row) -> dict[str, Any]:
         payload = json.loads(row["payload_json"])

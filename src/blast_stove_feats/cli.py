@@ -46,6 +46,19 @@ def build_parser() -> argparse.ArgumentParser:
     feat_p.add_argument("--stove-id", default=None, help="Filter target stove_id")
     feat_p.add_argument("--horizon-seconds", type=int, default=None, help="Causal lookback horizon seconds")
 
+    cand_p = sub.add_parser(
+        "candidates",
+        help="Build and idempotently deliver a multi-stove candidate batch for one decision point",
+    )
+    cand_p.add_argument(
+        "--input",
+        default=str(_project_root() / "sample_data" / "stove_candidate_batch.json"),
+        help="Path to multi-stove candidate batch JSON",
+    )
+    cand_p.add_argument("--batch-id", default=None, help="Explicit idempotent batch id (defaults to a deterministic digest)")
+    cand_p.add_argument("--decision-ts", default=None, help="Override decision UTC timestamp")
+    cand_p.add_argument("--no-persist", action="store_true", help="Compute the batch without booking stoves to the WAL store")
+
     ctr_p = sub.add_parser("contract", help="Inspect, upgrade, or roll back stove feature contracts")
     ctr_p.add_argument("--action", choices=["inspect", "upgrade", "rollback"], default="inspect")
     ctr_p.add_argument("--expected-version", type=int, default=None)
@@ -95,6 +108,25 @@ def main(argv: Sequence[str] | None = None) -> int:
                 horizon_seconds=horizon,
             )
             print(json.dumps({"status": "ok", "command": "featurize", "result": result}, ensure_ascii=False, indent=2))
+            return 0
+
+        if args.command == "candidates":
+            raw = _load_json_file(args.input)
+            stove_candidates = raw.get("stove_candidates")
+            if not isinstance(stove_candidates, list) or not stove_candidates:
+                raise ValueError("Candidate batch JSON requires a non-empty 'stove_candidates' list")
+            decision_ts = args.decision_ts or raw.get("decision_ts")
+            if not decision_ts:
+                raise ValueError("Candidate batch JSON requires a 'decision_ts'")
+            result = pipeline.build_swap_candidate_batch(
+                stove_candidates=stove_candidates,
+                decision_ts=decision_ts,
+                furnace_id=str(raw.get("furnace_id") or "BF2"),
+                horizon_seconds=int(raw.get("horizon_seconds", 1800)),
+                batch_id=args.batch_id or raw.get("batch_id"),
+                persist=not args.no_persist,
+            )
+            print(json.dumps({"status": "ok", "command": "candidates", "result": result}, ensure_ascii=False, indent=2))
             return 0
 
         if args.command == "contract":

@@ -12,13 +12,14 @@ from pathlib import Path
 import sys
 import threading
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs as urllib_parse_qs
 
 from .checker_schema_bridge.contracts import CyclicFeatureGraphError, UnsupportedSchemaVersionError
 from .pipeline import StoveFeaturePipeline
 from .stove_contract_vault.contracts import StaleContractSubmissionError
 from .stove_stream_guard.contracts import CausalTimestampError
 from .stove_wal_db import utc_now_iso
+from .swap_candidate_batch import EligibilityPolicy
 
 
 ROUTE_CATALOG: list[dict[str, str]] = [
@@ -28,6 +29,8 @@ ROUTE_CATALOG: list[dict[str, str]] = [
     {"method": "GET", "path": "/api/v1/contract", "summary": "Inspect active stove contract and version history"},
     {"method": "GET", "path": "/api/v1/audit/chain", "summary": "Fetch and verify SHA-256 provenance audit chain"},
     {"method": "POST", "path": "/api/v1/features/build", "summary": "Run causal guard, migration, outage fallback, Welford, packing, and audit"},
+    {"method": "POST", "path": "/api/v1/features/candidate-batch", "summary": "Build and idempotently deliver one decision point's multi-stove candidates under one contract"},
+    {"method": "GET", "path": "/api/v1/features/candidate-batch", "summary": "Fetch a previously delivered candidate batch by batch_id"},
     {"method": "POST", "path": "/api/v1/features/batch-check", "summary": "Verify batch=1 vs padded batch=N invariance"},
     {"method": "POST", "path": "/api/v1/schema/migrate", "summary": "Migrate v1/v2/v3 record and validate derived feature DAG"},
     {"method": "POST", "path": "/api/v1/contract/upgrade", "summary": "Optimistic-locked WAL contract upgrade and cache invalidation"},
@@ -131,7 +134,7 @@ def _make_handler(state: BlastStoveServerState) -> type[BaseHTTPRequestHandler]:
                     self._ok(
                         {
                             "http_routes": ROUTE_CATALOG,
-                            "cli_subcommands": ["demo", "degraded", "featurize", "contract", "probe"],
+                            "cli_subcommands": ["demo", "degraded", "featurize", "candidates", "contract", "probe"],
                         }
                     )
                     return
@@ -171,6 +174,19 @@ def _make_handler(state: BlastStoveServerState) -> type[BaseHTTPRequestHandler]:
                     )
                     return
 
+                if path == "/api/v1/features/candidate-batch":
+                    query = urllib_parse_qs(urlparse(self.path).query)
+                    batch_id = (query.get("batch_id") or [None])[0]
+                    if not batch_id:
+                        raise InvalidRequestError("Query parameter 'batch_id' is required")
+                    with state.lock:
+                        delivered = state.pipeline.fetch_swap_candidate_batch(batch_id)
+                    if delivered is None:
+                        self._fail(HTTPStatus.NOT_FOUND, "BATCH_NOT_FOUND", f"No delivered batch: {batch_id}")
+                        return
+                    self._ok(delivered)
+                    return
+
                 self._fail(HTTPStatus.NOT_FOUND, "ROUTE_NOT_FOUND", f"Unknown GET path: {path}")
             except Exception as exc:
                 self._fail(HTTPStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", str(exc))
@@ -197,6 +213,37 @@ def _make_handler(state: BlastStoveServerState) -> type[BaseHTTPRequestHandler]:
                             horizon_seconds=horizon,
                         )
                     self._ok(result)
+                    return
+
+                if path == "/api/v1/features/candidate-batch":
+                    decision_ts = body.get("decision_ts")
+                    stove_candidates = body.get("stove_candidates")
+                    if decision_ts is None or not isinstance(stove_candidates, list) or not stove_candidates:
+                        raise InvalidRequestError(
+                            "Fields 'decision_ts' and non-empty 'stove_candidates' list are required"
+                        )
+                    for item in stove_candidates:
+                        if not isinstance(item, dict) or not str(item.get("stove_id") or "").strip():
+                            raise InvalidRequestError("Each stove candidate needs a non-empty 'stove_id'")
+                        if not isinstance(item.get("ticks"), list):
+                            raise InvalidRequestError("Each stove candidate needs a 'ticks' list")
+                    policy = None
+                    if body.get("eligibility_policy") is not None:
+                        if not isinstance(body["eligibility_policy"], dict):
+                            raise InvalidRequestError("'eligibility_policy' must be an object when provided")
+                        policy = EligibilityPolicy.from_mapping(body["eligibility_policy"])
+                    persist = bool(body.get("persist", True))
+                    with state.lock:
+                        batch = state.pipeline.build_swap_candidate_batch(
+                            stove_candidates=stove_candidates,
+                            decision_ts=decision_ts,
+                            furnace_id=str(body.get("furnace_id") or "BF2"),
+                            horizon_seconds=int(body.get("horizon_seconds", 1800)),
+                            batch_id=str(body["batch_id"]) if body.get("batch_id") else None,
+                            policy=policy,
+                            persist=persist,
+                        )
+                    self._ok(batch)
                     return
 
                 if path == "/api/v1/features/batch-check":

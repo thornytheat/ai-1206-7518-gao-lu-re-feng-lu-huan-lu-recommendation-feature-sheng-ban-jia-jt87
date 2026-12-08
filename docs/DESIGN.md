@@ -17,6 +17,7 @@
 | `stove_contract_vault` | WAL 乐观锁契约升版/回滚及三模块缓存失效广播 | `CLI contract` / `POST /api/v1/contract/upgrade` | `src/blast_stove_feats/stove_contract_vault/service.py` | `tests/test_stove_contract_vault.py` |
 | `hotblast_feat_audit` | SHA-256 哈希链特征溯源台账与原子文件导出 | `GET /api/v1/audit/chain` / `POST /api/v1/audit/export` | `src/blast_stove_feats/hotblast_feat_audit/service.py` | `tests/test_hotblast_feat_audit.py` |
 | `stove_leak_probe` | 离线穿越扫描、PSI 漂移计算与空片安全评测 | `CLI probe` / `POST /api/v1/probe/evaluate` | `src/blast_stove_feats/stove_leak_probe/service.py` | `tests/test_stove_leak_probe.py` |
+| `swap_candidate_batch` | 同决策点多炉候选钉版计算、在途契约偏斜复审/挂起重算与幂等入账 | `CLI candidates` / `POST /api/v1/features/candidate-batch` | `src/blast_stove_feats/swap_candidate_batch/service.py` | `tests/test_swap_candidate_batch.py` |
 
 ## 3. 关键边界条件与防错设计
 
@@ -30,12 +31,17 @@
 | 并发契约升版或数据库目标父路径被文件阻塞 | 陈旧版本覆盖新契约，或无法建库直接崩溃 | `BEGIN IMMEDIATE` 校验 `expected_version`，不可写时退化兜底库 | `src/blast_stove_feats/stove_wal_db.py` | `tests/test_stove_contract_vault.py::TestStoveContractVault::test_optimistic_lock_and_unwritable_path_fallback` |
 | 契约升版/回滚后下游继续复用旧缓存 | 分箱边界与特征版本错位 | 变更 `config_hash` 后同步失效桥接、兜底与审计三处缓存 | `src/blast_stove_feats/stove_contract_vault/service.py` | `tests/test_stove_contract_vault.py::TestStoveContractVault::test_upgrade_rollback_invalidates_three_caches` |
 | 离线评测遇到空分片或全负样本分桶 | `PR-AUC` / `NDCG` 分母为零触发崩溃 | 显式区分 `EMPTY_SLICE` 与 `ALL_NEGATIVE_BUCKET` 并返回有限分值 | `src/blast_stove_feats/stove_leak_probe/service.py` | `tests/test_stove_leak_probe.py::TestStoveLeakProbe::test_empty_slice_and_all_negative_bucket_safe` |
+| 多炉候选批次构建途中契约升版/回滚 | 等全部重算错过换炉窗口，或按旧结论推荐已失格炉座 | 钉住同版契约计算；在途变更时已算炉座按新门限复审（失格即剔除、仍合格标 PARTIAL），未算炉座置 `PENDING_RECOMPUTE`，随处置依据交付 | `src/blast_stove_feats/swap_candidate_batch/service.py` | `tests/test_swap_candidate_batch.py::TestSwapCandidateBatch::test_full_batch_detects_skew_and_reports_disposition_basis` |
+| 批次写入中断后重试 | 同一炉座被重复入账污染推荐候选 | 单事务 `BEGIN IMMEDIATE` + `(batch_id, stove_id)` 唯一约束与 `INSERT OR IGNORE`，重试只补记缺失炉座 | `src/blast_stove_feats/stove_wal_db.py` | `tests/test_swap_candidate_batch.py::TestSwapCandidateBatch::test_idempotent_delivery_never_double_books_stoves` |
 
 ## 4. 核心一致性与工程不变式
 - **因果与不可变性**：对于任意决策时刻 $t_d$，增量追加或篡改 $t \ge t_d$ 的传感记录不会改变 $[t_d - W, t_d)$ 特征帧的任何比特与哈希摘要。
 - **批不变性**：单样本 `batch=1` 打包输出与含任意填充噪声的 `batch=8` 输出逐元素误差严格小于 $10^{-9}$。
 - **契约与缓存一致性**：`config_hash` 由规范化 JSON 的 SHA-256 唯一决定；任何 `upgrade` / `rollback` 均在同一个事务提交后广播失效下游缓存。
 - **台账可验证性**：审计记录满足 `prev_hash[k] == entry_hash[k-1]`，并通过临时文件 `fsync + os.replace` 保证导出文件完整。
+- **同批同版可比性**：一个候选批次内所有炉座在同一钉住 `config_hash` 下计算；交付信封回传钉住版与交付时生效版，下游仅比较 `comparable_stove_ids`。
+- **在途安全闸**：契约在途变更后，新规下失格炉座的旧结论一律不得进入可比集合；不阻塞本次换炉，未就绪炉座以 `PENDING_RECOMPUTE` 显式挂起。
+- **入账幂等性**：`(batch_id, stove_id)` 唯一约束保证任意重试/中断恢复下每炉最多入账一次，溯源台账不产生重复条目。
 
 ## 5. 当前范围与运行边界
 - 纯 Python 3.11 标准库实现，零第三方依赖，原生支持 `linux/arm64` 与 `linux/amd64` 容器环境。

@@ -49,3 +49,28 @@ $$\sigma^2 = \max\left(0, \frac{M_{2,n}}{n}\right), \quad z = \frac{x - \mu_n}{\
 | `STALE_CONTRACT_VERSION` | WAL 提交携带过期 `expected_version` | 事务回滚并拒绝覆盖生效契约 |
 | `UNWRITABLE_DB_PATH` | 主 SQLite 路径所在父路径不可写或被文件占用 | 自动切换临时隔离数据库并置退化标记 |
 | `EMPTY_SLICE` / `ALL_NEGATIVE_BUCKET` | 离线评测分片样本为空或全为负例 | 跳过除法并输出确定性零值与状态码 |
+| `BATCH_CONTRACT_SKEW_DETECTED` | 多炉候选批次在途期间生效契约发生升版/回滚 | 记录偏斜事件，已算炉座按新门限复审，未算炉座置 `PENDING_RECOMPUTE`，不等待全量重算 |
+| `CANDIDATE_IN_FLIGHT_DISQUALIFIED` | 已按旧契约算出的炉座在新规则下复审失败（自由能/Z-范数超新门限） | 置 `EXCLUDED_IN_FLIGHT_RULE`，禁止按旧结论进入可比集合 |
+| `CANDIDATE_RESCREENED_PARTIAL` | 在途契约变更后炉座仍通过新门限 | 置 `COMPARABLE_PARTIAL`，标注未全量重算的处置依据后交付 |
+| `CANDIDATE_PENDING_RECOMPUTE` | 契约变更时炉座尚无可比特征帧（空窗口/未计算） | 置 `PENDING_RECOMPUTE`，要求在新契约下重算，不阻塞本批交付 |
+| `CANDIDATE_BATCH_IDEMPOTENT_REPLAY` | 同 `batch_id` 批次重试写入 | 复用既有批次头，炉座行幂等跳过，不重复入账 |
+| `CANDIDATE_BATCH_STOVE_DEDUPED` | 重试携带已入账炉座 | 命中 `(batch_id, stove_id)` 唯一约束，计入 `already_booked_stove_ids` |
+
+## 4. 多炉候选批次交付契约
+
+### 4.1 同决策点同版契约
+- 一次 `candidate-batch` 请求承载同一 `decision_ts` 下的多座炉遥测切片；进入编排时**一次性钉住（pin）生效契约**，批次内所有炉座的特征向量、分箱、DAG 与 OOD 门限均来自同一 `config_hash` 与 `contract_version`。
+- 交付信封 `CandidateBatchReport` 同时返回 `pinned_config_hash`、`active_config_hash_at_delivery` 与每炉的 `computed_under_config_hash`，下游推荐服务可直接核验可比性。
+
+### 4.2 在途契约偏斜处置（不等全量重算，且不容忍失效旧结论）
+| 炉座状态 | 处置 disposition | 依据 |
+|---|---|---|
+| 契约变更前已算出且新门限下仍合格 | `COMPARABLE_PARTIAL` | 仅复审（rescreen）自由能与 Z-范数，不重算，附 `CANDIDATE_RESCREENED_PARTIAL` |
+| 契约变更前已算出但新规则下失去资格 | `EXCLUDED_IN_FLIGHT_RULE` | 复审失败即剔除，附 `CANDIDATE_IN_FLIGHT_DISQUALIFIED`，**不得按旧结论推荐** |
+| 变更时无有效特征帧（空窗口/尚未计算） | `PENDING_RECOMPUTE` | 不阻塞本次换炉交付，要求在新契约下重算 |
+| 正常合格 / OOD 拒判 / 置信度不足 / 空窗口 | `COMPARABLE` / `EXCLUDED_OOD` / `EXCLUDED_LOW_CONFIDENCE` / `EXCLUDED_EMPTY_WINDOW` | 由 `EligibilityPolicy` 在钉住契约下确定性裁决 |
+- 推荐服务只允许比较 `comparable_stove_ids`（`COMPARABLE` 与 `COMPARABLE_PARTIAL`）；`excluded_stove_ids` 与 `pending_stove_ids` 随处置依据一并交付。
+
+### 4.3 幂等入账
+- `batch_id` 缺省由 `{furnace_id, decision_ts, sorted(stove_ids)}` 的 SHA-256 摘要确定性派生，重试同一决策点自动收敛到同一批次。
+- 持久化在单事务 `BEGIN IMMEDIATE` 内完成，`swap_candidate_bookings` 对 `(batch_id, stove_id)` 建唯一约束并以 `INSERT OR IGNORE` 写入；写入中断后重试只补记缺失炉座，已入账炉座绝不重复记入。

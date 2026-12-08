@@ -1,0 +1,115 @@
+{
+  "batch_id": "BF2-swap-2026-12-06T0830Z",
+  "furnace_id": "BF2",
+  "decision_ts": "2026-12-06T08:30:00Z",
+  "horizon_seconds": 1800,
+  "stove_candidates": [
+    {
+      "stove_id": "BF2-S1",
+      "ticks": [
+        {
+          "tick_id": "S1-T1",
+          "schema_version": "v3",
+          "stove_id": "BF2-S1",
+          "phase": "BOTTLED",
+          "timestamp": "2026-12-06T08:12:00Z",
+          "dome_temp_c": 1352.4,
+          "checker_upper_c": 1248.2,
+          "checker_lower_c": 332.1,
+          "blast_pressure_kpa": 409.8,
+          "blast_flow_km3h": 312.4,
+          "gas_calorific_kj": 3350.0,
+          "adjacent_dome_c": 1346.0,
+          "tuyere_bus_temp_c": 1220.0
+        },
+        {
+          "tick_id": "S1-T2",
+          "schema_version": "v2",
+          "stove_id": "BF2-S1",
+          "phase": "BOTTLED",
+          "timestamp": "2026-12-06T16:20:00+08:00",
+          "dome_temp_c": 1350.9,
+          "checker_mid_c": 1208.0,
+          "checker_lower_c": 330.7,
+          "blast_pressure_kpa": 408.6,
+          "blast_flow_km3h": 311.0,
+          "gas_calorific_kj": 3344.0
+        },
+        {
+          "tick_id": "S1-T3-FUTURE",
+          "schema_version": "v3",
+          "stove_id": "BF2-S1",
+          "phase": "ON_BLAST",
+          "timestamp": "2026-12-06T08:31:00Z",
+          "dome_temp_c": 1200.0,
+          "future_blast_temp_c": 1180.0
+        }
+      ]
+    },
+    {
+      "stove_id": "BF2-S2",
+      "ticks": [
+        {
+          "tick_id": "S2-T1",
+          "schema_version": "v1",
+          "stove_id": "BF2-S2",
+          "phase": "BOTTLED",
+          "timestamp": "2026-12-06T08:10:00Z",
+          "vault_temp_f": 2456.6,
+          "checker_mid_c": 1192.0,
+          "flue_temp_c": 328.0,
+          "wind_press_bar": 4.07,
+          "blast_flow_km3h": 310.2,
+          "gas_calorific_kj": 3330.0
+        },
+        {
+          "tick_id": "S2-T2",
+          "schema_version": "v3",
+          "stove_id": "BF2-S2",
+          "phase": "BOTTLED",
+          "timestamp": "2026-12-06T08:21:00Z",
+          "dome_temp_c": 1349.8,
+          "checker_upper_c": 1247.0,
+          "checker_lower_c": 331.2,
+          "blast_pressure_kpa": 409.1,
+          "blast_flow_km3h": 311.6,
+          "gas_calorific_kj": 3346.0
+        }
+      ]
+    },
+    {
+      "stove_id": "BF2-S3",
+      "ticks": [
+        {
+          "tick_id": "S3-T1",
+          "schema_version": "v3",
+          "stove_id": "BF2-S3",
+          "phase": "ON_BLAST",
+          "timestamp": "2026-12-06T08:15:00Z",
+          "dome_temp_c": 1980.0,
+          "checker_upper_c": 1620.0,
+          "checker_lower_c": 742.0,
+          "blast_pressure_kpa": 720.0,
+          "blast_flow_km3h": 505.0,
+          "gas_calorific_kj": 3520.0
+        }
+      ]
+    },
+    {
+      "stove_id": "BF2-S4",
+      "ticks": [
+        {
+          "tick_id": "S4-T1",
+          "schema_version": "v3",
+          "stove_id": "BF2-S4",
+          "phase": "BOTTLED",
+          "timestamp": "2026-12-06T08:14:00Z",
+          "dome_temp_c": 1348.0,
+          "checker_upper_c": 1244.0,
+          "checker_lower_c": 329.0,
+          "blast_pressure_kpa": 408.0
+        }
+      ]
+    }
+  ]
+}
