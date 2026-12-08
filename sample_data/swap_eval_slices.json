@@ -1,0 +1,76 @@
+{
+  "reference_features": {
+    "dome_temp_c": [1248.0, 1254.0, 1298.0, 1348.0, 1355.0],
+    "blast_pressure_kpa": [397.0, 401.0, 404.0, 408.0, 411.0]
+  },
+  "samples": [
+    {
+      "sample_id": "EV-01",
+      "stove_id": "BF2-S1",
+      "slice_key": "bf2_bottled",
+      "decision_ts_utc": "2026-12-06T08:30:00Z",
+      "max_input_tick_ts_utc": "2026-12-06T08:28:00Z",
+      "raw_fields": {"dome_temp_c": 1348.0, "blast_pressure_kpa": 408.0},
+      "features": {"dome_temp_c": 1348.0, "blast_pressure_kpa": 408.0},
+      "predicted_prob": 0.91,
+      "label": 1
+    },
+    {
+      "sample_id": "EV-02",
+      "stove_id": "BF2-S2",
+      "slice_key": "bf2_bottled",
+      "decision_ts_utc": "2026-12-06T08:30:00Z",
+      "max_input_tick_ts_utc": "2026-12-06T08:29:00Z",
+      "raw_fields": {"dome_temp_c": 1355.0, "blast_pressure_kpa": 411.0},
+      "features": {"dome_temp_c": 1355.0, "blast_pressure_kpa": 411.0},
+      "predicted_prob": 0.84,
+      "label": 1
+    },
+    {
+      "sample_id": "EV-03",
+      "stove_id": "BF2-S3",
+      "slice_key": "bf2_bottled",
+      "decision_ts_utc": "2026-12-06T08:30:00Z",
+      "max_input_tick_ts_utc": "2026-12-06T08:27:00Z",
+      "raw_fields": {"dome_temp_c": 1298.0, "blast_pressure_kpa": 397.0},
+      "features": {"dome_temp_c": 1298.0, "blast_pressure_kpa": 397.0},
+      "predicted_prob": 0.28,
+      "label": 0
+    },
+    {
+      "sample_id": "EV-04",
+      "stove_id": "BF2-S4",
+      "slice_key": "all_negative_maintenance",
+      "decision_ts_utc": "2026-12-06T08:30:00Z",
+      "max_input_tick_ts_utc": "2026-12-06T08:25:00Z",
+      "raw_fields": {"dome_temp_c": 1254.0, "blast_pressure_kpa": 404.0},
+      "features": {"dome_temp_c": 1254.0, "blast_pressure_kpa": 404.0},
+      "predicted_prob": 0.14,
+      "label": 0
+    },
+    {
+      "sample_id": "EV-05",
+      "stove_id": "BF3-S2",
+      "slice_key": "all_negative_maintenance",
+      "decision_ts_utc": "2026-12-06T08:30:00Z",
+      "max_input_tick_ts_utc": "2026-12-06T08:26:00Z",
+      "raw_fields": {"dome_temp_c": 1248.0, "blast_pressure_kpa": 401.0},
+      "features": {"dome_temp_c": 1248.0, "blast_pressure_kpa": 401.0},
+      "predicted_prob": 0.19,
+      "label": 0
+    }
+  ],
+  "explicit_empty_slices": ["unassigned_reserve_slice"],
+  "batch_sequences": [
+    {
+      "sample_id": "SEQ-A",
+      "stove_id": "BF2-S1",
+      "ticks": [[1345.0, 1240.0, 325.0, 406.0], [1348.0, 1244.0, 328.0, 408.0]]
+    },
+    {
+      "sample_id": "SEQ-B",
+      "stove_id": "BF2-S2",
+      "ticks": [[1350.0, 1246.0, 330.0, 409.0], [1351.0, 1247.0, 331.0, 409.5], [1352.0, 1249.0, 333.0, 410.0], [1353.0, 1250.0, 334.0, 410.5]]
+    }
+  ]
+}

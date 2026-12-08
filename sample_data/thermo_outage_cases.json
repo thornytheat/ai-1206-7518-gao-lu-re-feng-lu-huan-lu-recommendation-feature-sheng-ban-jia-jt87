@@ -1,0 +1,60 @@
+{
+  "decision_ts": "2026-12-06T09:00:00Z",
+  "cases": [
+    {
+      "case_name": "healthy_live_stove",
+      "furnace_id": "BF2",
+      "stove_id": "BF2-S1",
+      "phase": "BOTTLED",
+      "schema_version": "v3",
+      "timestamp": "2026-12-06T08:57:00Z",
+      "dome_temp_c": 1347.0,
+      "checker_upper_c": 1243.5,
+      "checker_lower_c": 329.0,
+      "blast_pressure_kpa": 408.5,
+      "blast_flow_km3h": 308.4,
+      "gas_calorific_kj": 3320.0
+    },
+    {
+      "case_name": "proxy_tuyere_dome_outage",
+      "furnace_id": "BF2",
+      "stove_id": "BF2-S2",
+      "phase": "BOTTLED",
+      "schema_version": "v3",
+      "timestamp": "2026-12-06T08:58:00Z",
+      "dome_temp_c": -999.0,
+      "checker_upper_c": null,
+      "checker_lower_c": 331.0,
+      "blast_pressure_kpa": 409.0,
+      "blast_flow_km3h": 310.0,
+      "adjacent_dome_c": 1353.0,
+      "tuyere_bus_temp_c": 1296.0
+    },
+    {
+      "case_name": "total_thermo_outage_baseline_fallback",
+      "furnace_id": "BF2",
+      "stove_id": "BF2-S3",
+      "phase": "ON_GAS",
+      "schema_version": "v3",
+      "timestamp": "2026-12-06T08:59:00Z",
+      "dome_temp_c": "OPEN_CIRCUIT",
+      "checker_upper_c": "FAULT",
+      "checker_lower_c": null,
+      "blast_pressure_kpa": -5.0,
+      "blast_flow_km3h": 298.0
+    },
+    {
+      "case_name": "extreme_thermal_runaway_ood",
+      "furnace_id": "BF3",
+      "stove_id": "BF3-S1",
+      "phase": "BOTTLED",
+      "schema_version": "v3",
+      "timestamp": "2026-12-06T08:59:30Z",
+      "dome_temp_c": 1980.0,
+      "checker_upper_c": 1820.0,
+      "checker_lower_c": 890.0,
+      "blast_pressure_kpa": 940.0,
+      "blast_flow_km3h": 540.0
+    }
+  ]
+}

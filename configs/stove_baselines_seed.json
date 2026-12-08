@@ -1,0 +1,94 @@
+{
+  "stove_baselines": {
+    "BF2:BF2-S1:ON_GAS": {
+      "dome_temp_c": 1318.0,
+      "checker_upper_c": 1205.0,
+      "checker_lower_c": 295.0,
+      "blast_pressure_kpa": 398.0,
+      "blast_flow_km3h": 302.0,
+      "gas_calorific_kj": 3340.0
+    },
+    "BF2:BF2-S1:BOTTLED": {
+      "dome_temp_c": 1346.0,
+      "checker_upper_c": 1242.0,
+      "checker_lower_c": 328.0,
+      "blast_pressure_kpa": 408.0,
+      "blast_flow_km3h": 308.0,
+      "gas_calorific_kj": 3310.0
+    },
+    "BF2:BF2-S1:ON_BLAST": {
+      "dome_temp_c": 1265.0,
+      "checker_upper_c": 1148.0,
+      "checker_lower_c": 248.0,
+      "blast_pressure_kpa": 412.0,
+      "blast_flow_km3h": 318.0,
+      "gas_calorific_kj": 3290.0
+    },
+    "BF2:BF2-S2:BOTTLED": {
+      "dome_temp_c": 1352.0,
+      "checker_upper_c": 1250.0,
+      "checker_lower_c": 334.0,
+      "blast_pressure_kpa": 410.0,
+      "blast_flow_km3h": 312.0,
+      "gas_calorific_kj": 3350.0
+    },
+    "BF2:BF2-S3:ON_GAS": {
+      "dome_temp_c": 1298.0,
+      "checker_upper_c": 1185.0,
+      "checker_lower_c": 284.0,
+      "blast_pressure_kpa": 396.0,
+      "blast_flow_km3h": 298.0,
+      "gas_calorific_kj": 3320.0
+    },
+    "BF2:BF2-S4:ON_BLAST": {
+      "dome_temp_c": 1252.0,
+      "checker_upper_c": 1132.0,
+      "checker_lower_c": 236.0,
+      "blast_pressure_kpa": 405.0,
+      "blast_flow_km3h": 315.0,
+      "gas_calorific_kj": 3300.0
+    },
+    "BF3:BF3-S1:BOTTLED": {
+      "dome_temp_c": 1360.0,
+      "checker_upper_c": 1258.0,
+      "checker_lower_c": 340.0,
+      "blast_pressure_kpa": 420.0,
+      "blast_flow_km3h": 325.0,
+      "gas_calorific_kj": 3380.0
+    }
+  },
+  "phase_defaults": {
+    "ON_GAS": {
+      "dome_temp_c": 1310.0,
+      "checker_upper_c": 1195.0,
+      "checker_lower_c": 290.0,
+      "blast_pressure_kpa": 398.0,
+      "blast_flow_km3h": 300.0,
+      "gas_calorific_kj": 3325.0
+    },
+    "BOTTLED": {
+      "dome_temp_c": 1350.0,
+      "checker_upper_c": 1245.0,
+      "checker_lower_c": 332.0,
+      "blast_pressure_kpa": 410.0,
+      "blast_flow_km3h": 312.0,
+      "gas_calorific_kj": 3340.0
+    },
+    "ON_BLAST": {
+      "dome_temp_c": 1260.0,
+      "checker_upper_c": 1140.0,
+      "checker_lower_c": 242.0,
+      "blast_pressure_kpa": 408.0,
+      "blast_flow_km3h": 316.0,
+      "gas_calorific_kj": 3300.0
+    }
+  },
+  "welford_prior_records": [
+    {"dome_temp_c": 1345.0, "checker_upper_c": 1240.0, "checker_lower_c": 325.0, "blast_pressure_kpa": 406.0, "blast_flow_km3h": 308.0},
+    {"dome_temp_c": 1352.0, "checker_upper_c": 1248.0, "checker_lower_c": 332.0, "blast_pressure_kpa": 410.0, "blast_flow_km3h": 312.0},
+    {"dome_temp_c": 1312.0, "checker_upper_c": 1198.0, "checker_lower_c": 292.0, "blast_pressure_kpa": 398.0, "blast_flow_km3h": 302.0},
+    {"dome_temp_c": 1272.0, "checker_upper_c": 1154.0, "checker_lower_c": 252.0, "blast_pressure_kpa": 414.0, "blast_flow_km3h": 319.0},
+    {"dome_temp_c": 1330.0, "checker_upper_c": 1220.0, "checker_lower_c": 310.0, "blast_pressure_kpa": 402.0, "blast_flow_km3h": 306.0},
+    {"dome_temp_c": 1295.0, "checker_upper_c": 1182.0, "checker_lower_c": 278.0, "blast_pressure_kpa": 400.0, "blast_flow_km3h": 304.0}
+  ]
+}

@@ -1,0 +1,17 @@
+services:
+  blast-stove-feats:
+    build: .
+    container_name: blast_stove_feats
+    environment:
+      BLAST_STOVE_HOST: "0.0.0.0"
+      BLAST_STOVE_PORT: "8000"
+      BLAST_STOVE_DB_PATH: "/tmp/blast_stove_feats.sqlite3"
+      BLAST_STOVE_CONFIG_PATH: "configs/stove_contract.json"
+      BLAST_STOVE_BASELINES_PATH: "configs/stove_baselines_seed.json"
+    ports:
+      - "20018:8000"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3

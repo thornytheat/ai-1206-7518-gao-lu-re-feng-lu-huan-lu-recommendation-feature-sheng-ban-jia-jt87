@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "schema_version": "v3",
+  "binning_edges": {
+    "dome_temp_c": [1150.0, 1250.0, 1320.0, 1380.0],
+    "checker_upper_c": [1000.0, 1120.0, 1220.0, 1300.0],
+    "checker_lower_c": [180.0, 250.0, 320.0, 390.0],
+    "blast_pressure_kpa": [340.0, 380.0, 415.0, 450.0]
+  },
+  "ood_energy_threshold": -0.45,
+  "ood_z_norm_limit": 6.5,
+  "calibration_temperature": 1.35,
+  "proxy_coupling": {
+    "dome_from_adjacent_alpha": 0.985,
+    "dome_from_adjacent_beta": 18.0,
+    "checker_upper_from_tuyere_alpha": 0.91,
+    "checker_upper_from_tuyere_beta": 65.0,
+    "checker_lower_from_dome_alpha": 0.24,
+    "checker_lower_from_dome_beta": -22.0,
+    "pressure_from_flow_alpha": 1.18,
+    "pressure_from_flow_beta": 42.0
+  },
+  "derived_dag": [
+    {
+      "name": "thermal_head",
+      "dependencies": ["dome_temp_c", "checker_lower_c"],
+      "op": "diff",
+      "scale": 1.0
+    },
+    {
+      "name": "checker_gradient",
+      "dependencies": ["checker_upper_c", "checker_lower_c"],
+      "op": "diff",
+      "scale": 1.0
+    },
+    {
+      "name": "blast_reserve_index",
+      "dependencies": ["thermal_head", "checker_gradient", "blast_pressure_kpa"],
+      "op": "weighted_sum",
+      "weights": [0.45, 0.35, 0.2],
+      "scale": 0.001
+    },
+    {
+      "name": "swap_urgency_score",
+      "dependencies": ["blast_reserve_index", "dome_temp_c"],
+      "op": "ratio_offset",
+      "scale": 1.0
+    }
+  ],
+  "updated_by": "seed_bootstrap",
+  "note": "Initial v3 regenerator-checker contract"
+}
